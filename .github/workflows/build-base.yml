@@ -17,7 +17,10 @@ on:
 
 env:
   CLK_DEV_ECR_REGISTRY: 894792044932.dkr.ecr.us-east-2.amazonaws.com
-  CLK_DEV_ROLE_ARN: arn:aws:iam::894792044932:role/GithubImagePusher
+  CLK_DEV_ROLE_ARN: arn:aws:iam::894792044932:role/skip-dev-github-actions-ecr
+  # Prod ECR receives release builds only (v* tags).
+  CLK_PROD_ECR_REGISTRY: 623271127407.dkr.ecr.us-east-2.amazonaws.com
+  CLK_PROD_ROLE_ARN: arn:aws:iam::623271127407:role/skip-prod-github-actions-ecr
 
 jobs:
   build:
@@ -61,9 +64,17 @@ jobs:
       - name: Login to Amazon ECR (new CLK ECR)
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Create ECR repository if it does not exist (new CLK ECR)
-        run: |
-          aws ecr describe-repositories --region us-east-2 --repository-names ${{ inputs.image_name }} || aws ecr create-repository --repository-name ${{ inputs.image_name }} --region us-east-2
+      - name: Configure AWS Credentials (CLK prod ECR)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-2
+          role-session-name: ${{ github.run_id }}-prod
+          role-to-assume: ${{ env.CLK_PROD_ROLE_ARN }}
+
+      - name: Login to Amazon ECR (CLK prod ECR)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: aws-actions/amazon-ecr-login@v2
 
       - name: Docker meta
         id: meta
@@ -74,6 +85,7 @@ jobs:
           images: |
             ${{ secrets.ecr_url_prefix}}/${{ inputs.image_name }}
             ${{ env.CLK_DEV_ECR_REGISTRY }}/${{ inputs.image_name }}
+            name=${{ env.CLK_PROD_ECR_REGISTRY }}/${{ inputs.image_name }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: |
             type=sha,priority=900,prefix=
             type=semver,priority=1000,pattern={{version}}
